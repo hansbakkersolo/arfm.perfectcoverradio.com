@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "Perfect Cover Radio",
+  "short_name": "ARFM",
+  "lang": "nl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#16243a",
+  "icons": [
+    {
+      "src": "./app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
