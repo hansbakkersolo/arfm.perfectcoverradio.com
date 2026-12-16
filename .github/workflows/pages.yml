@@ -18,14 +18,17 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6.0.0
       - name: Stage public player only
         run: |
           mkdir -p public
           cp index.html player.js app.webmanifest app-icon.svg public/
+          if [ -f playlist.m3u ] || [ -f trial.wav ] || [ -f trial-catalogue.json ]; then
+            cp playlist.m3u trial.wav trial-catalogue.json public/
+          fi
           grep -q 'name="robots" content="noindex"' public/index.html
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: public
-      - uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v5.0.1
         id: deployment
