@@ -166,6 +166,131 @@
     return { tracks: ordered, getPosition: createSchedule(ordered) };
   }
 
+  // outage.mjs
+  var fade = 1;
+  var ducked = 0.25;
+  var loopsBetweenUpdates = 2;
+  function chooseOpening(sounds, remaining) {
+    if (remaining >= sounds.announcement.duration) return { sound: sounds.announcement, music: true };
+    const fitting = sounds.stingers.filter(({ duration }) => duration <= remaining);
+    const sound = fitting.sort((a, b) => b.duration - a.duration)[0];
+    return { sound, music: false };
+  }
+  function holds(buffered, offset, duration, margin = 3) {
+    const end = Math.min(offset + margin, duration - 0.1);
+    for (let index = 0; index < buffered.length; index++) {
+      if (buffered.start(index) <= offset && buffered.end(index) >= end) return true;
+    }
+    return false;
+  }
+  function createOutage(files) {
+    let context;
+    let master;
+    let sounds;
+    let loading;
+    let active;
+    function play(sound, output, at = context.currentTime) {
+      const source = context.createBufferSource();
+      source.buffer = sound.buffer;
+      source.connect(output);
+      source.start(at);
+      active.sources.push(source);
+      return source;
+    }
+    function speak(sound) {
+      const now = context.currentTime;
+      const { gain } = active.music;
+      gain.cancelScheduledValues(now);
+      gain.setTargetAtTime(ducked, now, 0.1);
+      gain.setTargetAtTime(1, now + sound.duration, 0.3);
+      play(sound, active.output);
+      active.speechEnds = now + sound.duration;
+    }
+    return {
+      // Call this from the click on the play button: browsers only allow sound after one.
+      unlock() {
+        context ??= new AudioContext({ sampleRate: 44100 });
+        if (!master) {
+          master = context.createGain();
+          master.connect(context.destination);
+        }
+        if (context.state !== "running") context.resume().catch(() => {
+        });
+      },
+      load() {
+        loading ??= (async () => {
+          const read = async ({ url }) => {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error(`Outage sound response: ${response.status}.`);
+            const buffer = await context.decodeAudioData(await response.arrayBuffer());
+            return { buffer, duration: buffer.duration };
+          };
+          const all = (list) => Promise.all(list.map(read));
+          const [[announcement, loop], updates, stingers] = await Promise.all([
+            all([files.announcement, files.loop]),
+            all(files.updates),
+            all(files.stingers)
+          ]);
+          sounds = { announcement, loop, updates, stingers };
+        })().catch(() => {
+          loading = void 0;
+        });
+        return loading;
+      },
+      get ready() {
+        return Boolean(sounds) && context.state === "running";
+      },
+      get active() {
+        return Boolean(active);
+      },
+      get speaking() {
+        return Boolean(active) && context.currentTime < active.speechEnds;
+      },
+      setVolume(volume) {
+        if (master) master.gain.value = volume;
+      },
+      // Start, or carry on into the next slot. The announcement plays once per outage.
+      begin(remaining) {
+        if (active?.announced) return;
+        const { sound, music } = chooseOpening(sounds, remaining);
+        if (!active) {
+          const output = context.createGain();
+          output.connect(master);
+          active = { output, music: context.createGain(), sources: [], speechEnds: 0 };
+          active.music.connect(output);
+        }
+        if (!music) {
+          if (sound) play(sound, active.output);
+          return;
+        }
+        active.announced = true;
+        play(sounds.loop, active.music).loop = true;
+        active.music.gain.value = ducked;
+        speak(sounds.announcement);
+        active.updates = [...sounds.updates].sort(() => Math.random() - 0.5);
+        active.nextUpdate = context.currentTime + loopsBetweenUpdates * sounds.loop.duration;
+      },
+      // Let Kirk give an update now and then, only when it fits before the slot ends.
+      tick(remaining) {
+        if (!active?.announced || context.currentTime < active.nextUpdate) return;
+        const update = active.updates[0];
+        if (!update || remaining < update.duration + 2 * fade) return;
+        active.updates.push(active.updates.shift());
+        active.nextUpdate = context.currentTime + loopsBetweenUpdates * sounds.loop.duration;
+        speak(update);
+      },
+      end(seconds = fade) {
+        if (!active) return;
+        const { output, sources } = active;
+        active = void 0;
+        const now = context.currentTime;
+        output.gain.setValueAtTime(1, now);
+        output.gain.linearRampToValueAtTime(0, now + seconds);
+        for (const source of sources) source.stop(now + seconds);
+      }
+    };
+  }
+
   // player.mjs
   var demo = [
     { title: "Nacht", duration: 8 * 3600, tones: [220, 277, 330, 277] },
@@ -186,6 +311,7 @@
   var preparedTrack;
   var outgoing;
   var getPosition;
+  var outage;
   function testTone(track) {
     if (samples.has(track)) return samples.get(track);
     const rate = 8e3;
@@ -219,6 +345,7 @@
     audio.pause();
     outgoing?.pause();
     outgoing = void 0;
+    outage?.end(0.1);
     button.textContent = "Afspelen";
     button.setAttribute("aria-pressed", "false");
     status.textContent = message;
@@ -232,6 +359,7 @@
         previous?.pause();
         outgoing = void 0;
         status.textContent = "Speelt op de actuele plek";
+        void outage?.load();
       }
     } catch (error) {
       if (!playing || audio !== element || activeTrack !== track || error.name === "AbortError") return;
@@ -246,6 +374,7 @@
         }
         return;
       }
+      if (error.name !== "NotAllowedError" && outage?.ready) return;
       stop("Het audiobestand kon niet worden afgespeeld. Probeer het opnieuw.");
     }
   }
@@ -266,8 +395,17 @@
     const response = await fetch(new URL("./trial-catalogue.json", playlistUrl), { cache: "no-cache" });
     if (response.status === 404) return /* @__PURE__ */ new Map();
     if (!response.ok) throw new Error("The trial catalogue could not be loaded.");
-    const { snapshot, slots } = await response.json();
+    const { snapshot, slots, outage: files } = await response.json();
     validate(snapshot);
+    if (files) {
+      const locate = ({ path }) => ({ url: new URL(path, playlistUrl).href });
+      outage = createOutage({
+        announcement: locate(files.announcement),
+        loop: locate(files.loop),
+        updates: files.updates.map(locate),
+        stingers: files.stingers.map(locate)
+      });
+    }
     const decisions = new Map(snapshot.decisions.map((decision) => [decision.id, decision]));
     const submissions = new Map(snapshot.submissions.map((submission) => [submission.id, submission]));
     const entries = new Map(snapshot.poolEntries.map((entry) => [entry.id, entry]));
@@ -322,6 +460,49 @@
     const loaded = await (backendMode ? loadHostingPlaylist() : loadPlaylist());
     getPosition = loaded.getPosition;
     let boundaryTimer;
+    let heard = false;
+    let lastSync = 0;
+    let lastPosition;
+    let lastMoved = 0;
+    let lastAttempt = 0;
+    function retry(track, offset) {
+      lastAttempt = Date.now();
+      audio.preload = "auto";
+      assignTrack(audio, track);
+      audio.currentTime = offset;
+    }
+    function watch(track, offset) {
+      const now = Date.now();
+      if (now - lastSync > 3e3) lastMoved = now;
+      lastSync = now;
+      outage.setVolume(audio.muted ? 0 : audio.volume);
+      const remaining = track.duration - offset;
+      if (!outage.active) {
+        if (audio.currentTime !== lastPosition) {
+          if (lastPosition !== void 0 && !audio.paused && audio.readyState >= 3) heard = true;
+          lastPosition = audio.currentTime;
+          lastMoved = now;
+        }
+        const failed = audio.error || now - lastMoved > (heard ? 1500 : 8e3);
+        if (!failed || !outage.ready || remaining < 0.5) return false;
+        outgoing?.pause();
+        outgoing = void 0;
+        audio.pause();
+        outage.begin(remaining);
+        retry(track, offset);
+      }
+      outage.tick(remaining);
+      if (!outage.speaking && !audio.error && holds(audio.buffered, offset, track.duration)) {
+        outage.end();
+        lastPosition = void 0;
+        lastMoved = now;
+        audio.currentTime = offset;
+        void start(audio, track, offset);
+        return false;
+      }
+      if (now - lastAttempt > 8e3) retry(track, offset);
+      return true;
+    }
     function prepare(track) {
       if (outgoing || preparedTrack === track || track.revoked) return;
       standby.preload = "auto";
@@ -331,8 +512,8 @@
     function sync(joinBroadcast = false) {
       const now = /* @__PURE__ */ new Date();
       const { track, offset, dayPosition } = getPosition(now);
-      title.textContent = track.title;
-      if (track.trackId) title.dataset.trackId = track.trackId;
+      title.textContent = outage?.active ? "We\u2019re back soon" : track.title;
+      if (track.trackId && !outage?.active) title.dataset.trackId = track.trackId;
       else delete title.dataset.trackId;
       const clock = new Date(Math.floor(dayPosition) * 1e3).toISOString().slice(11, 19);
       time.textContent = `${clock} \xB7 Amsterdam`;
@@ -350,6 +531,7 @@
         }
         outgoing?.pause();
         outgoing = void 0;
+        outage?.end();
         status.textContent = "Ingetrokken \xB7 overgeslagen";
         return;
       }
@@ -364,17 +546,31 @@
           outgoing = standby;
           preparedTrack = void 0;
           activeTrack = track;
+          lastPosition = void 0;
+          lastMoved = Date.now();
+          outage?.end();
           const startOffset = offset > 0.05 ? offset : 0;
           if (startOffset > 0) audio.currentTime = startOffset;
           void start(audio, track, startOffset, outgoing);
           return;
         }
         activeTrack = track;
-        assignTrack(audio, track);
+        lastPosition = void 0;
+        lastMoved = Date.now();
+        if (outage?.active) {
+          outage.begin(track.duration - offset);
+          retry(track, offset);
+        } else {
+          assignTrack(audio, track);
+        }
       }
-      if (joinBroadcast || changed) {
+      if ((joinBroadcast || changed) && !outage?.active) {
         audio.currentTime = track.tones ? offset % track.tones.length : offset;
         void start(audio, track, offset, outgoing);
+      }
+      if (outage && !track.tones && watch(track, offset)) {
+        title.textContent = "We\u2019re back soon";
+        status.textContent = "Storing \xB7 we zijn zo terug";
       }
       if (remaining <= 4e3) prepare(getPosition(new Date(now.getTime() + remaining)).track);
     }
@@ -384,6 +580,10 @@
         return;
       }
       playing = true;
+      outage?.unlock();
+      heard = false;
+      lastPosition = void 0;
+      lastMoved = Date.now();
       button.textContent = "Pauzeren";
       button.setAttribute("aria-pressed", "true");
       status.textContent = "Bezig met afspelen\u2026";
