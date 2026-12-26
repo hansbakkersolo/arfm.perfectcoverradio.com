@@ -29,6 +29,17 @@ jobs:
           install -D api/v1/catalog public/api/v1/catalog
           install -D audio/catalogue-test.mp3 public/audio/catalogue-test.mp3
           grep -q 'name="robots" content="noindex"' public/index.html
+      # Keep the audio out of Git. Each file is named after its own SHA-256.
+      - name: Add the playback copies from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p public/audio
+          gh release download own-tracks-1 --repo "$GITHUB_REPOSITORY" --pattern '*.flac' --dir public/audio
+          cd public/audio
+          for file in *.flac; do echo "${file%.flac}  $file"; done | sha256sum --check --strict
+          cd ..
+          grep '^audio/' playlist.m3u | sort -u | while read -r path; do test -s "$path"; done
       - uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: public
