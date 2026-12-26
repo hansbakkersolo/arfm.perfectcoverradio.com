@@ -189,6 +189,7 @@
     let sounds;
     let loading;
     let active;
+    let unlocked = false;
     function play(sound, output, at = context.currentTime) {
       const source = context.createBufferSource();
       source.buffer = sound.buffer;
@@ -196,6 +197,10 @@
       source.start(at);
       active.sources.push(source);
       return source;
+    }
+    function rest() {
+      if (!active) context.suspend().catch(() => {
+      });
     }
     function speak(sound) {
       const now = context.currentTime;
@@ -214,7 +219,11 @@
           master = context.createGain();
           master.connect(context.destination);
         }
-        if (context.state !== "running") context.resume().catch(() => {
+        if (navigator.audioSession) navigator.audioSession.type = "playback";
+        context.resume().then(() => {
+          unlocked = true;
+          rest();
+        }).catch(() => {
         });
       },
       load() {
@@ -238,13 +247,13 @@
         return loading;
       },
       get ready() {
-        return Boolean(sounds) && context.state === "running";
+        return Boolean(sounds) && unlocked;
       },
       get active() {
         return Boolean(active);
       },
       get speaking() {
-        return Boolean(active) && context.currentTime < active.speechEnds;
+        return Boolean(active) && context.state === "running" && context.currentTime < active.speechEnds;
       },
       setVolume(volume) {
         if (master) master.gain.value = volume;
@@ -252,6 +261,8 @@
       // Start, or carry on into the next slot. The announcement plays once per outage.
       begin(remaining) {
         if (active?.announced) return;
+        context.resume().catch(() => {
+        });
         const { sound, music } = chooseOpening(sounds, remaining);
         if (!active) {
           const output = context.createGain();
@@ -287,6 +298,7 @@
         output.gain.setValueAtTime(1, now);
         output.gain.linearRampToValueAtTime(0, now + seconds);
         for (const source of sources) source.stop(now + seconds);
+        setTimeout(rest, seconds * 1e3 + 200);
       }
     };
   }
@@ -483,7 +495,12 @@
           lastPosition = audio.currentTime;
           lastMoved = now;
         }
-        const failed = audio.error || now - lastMoved > (heard ? 1500 : 8e3);
+        const still = now - lastMoved > (heard ? 1500 : 8e3);
+        if (still && heard && audio.paused && !audio.ended && audio.readyState >= 2) {
+          stop("Gepauzeerd");
+          return false;
+        }
+        const failed = audio.error || still && audio.readyState < 3;
         if (!failed || !outage.ready || remaining < 0.5) return false;
         outgoing?.pause();
         outgoing = void 0;
