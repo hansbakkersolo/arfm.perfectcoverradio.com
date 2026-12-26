@@ -167,11 +167,12 @@
   }
 
   // outage.mjs
-  var fade = 1;
+  var rate = 44100;
   var ducked = 0.25;
   var loopsBetweenUpdates = 2;
+  var updatesPerVisit = 3;
   function chooseOpening(sounds, remaining) {
-    if (remaining >= sounds.announcement.duration) return { sound: sounds.announcement, music: true };
+    if (remaining >= sounds.announcement.duration) return { music: true };
     const fitting = sounds.stingers.filter(({ duration }) => duration <= remaining);
     const sound = fitting.sort((a, b) => b.duration - a.duration)[0];
     return { sound, music: false };
@@ -183,119 +184,115 @@
     }
     return false;
   }
+  function mixHold(loop, voices) {
+    const spacing = loopsBetweenUpdates * loop[0].length;
+    const wave = new DataView(new ArrayBuffer(44 + spacing * voices.length * 4));
+    for (const [offset, label] of [[0, "RIFF"], [8, "WAVE"], [12, "fmt "], [36, "data"]]) {
+      for (let index = 0; index < label.length; index++) wave.setUint8(offset + index, label.charCodeAt(index));
+    }
+    wave.setUint32(4, wave.byteLength - 8, true);
+    wave.setUint32(16, 16, true);
+    wave.setUint16(20, 1, true);
+    wave.setUint16(22, 2, true);
+    wave.setUint32(24, rate, true);
+    wave.setUint32(28, rate * 4, true);
+    wave.setUint16(32, 4, true);
+    wave.setUint16(34, 16, true);
+    wave.setUint32(40, wave.byteLength - 44, true);
+    const down = 1 - Math.exp(-1 / (0.1 * rate));
+    const up = 1 - Math.exp(-1 / (0.3 * rate));
+    let gain = ducked;
+    for (const [index, voice] of voices.entries()) {
+      for (let frame = 0; frame < spacing; frame++) {
+        const speaking = frame < voice[0].length;
+        gain += speaking ? (ducked - gain) * down : (1 - gain) * up;
+        for (let side = 0; side < 2; side++) {
+          const music = loop[side % loop.length][frame % loop[0].length] * gain;
+          const sample = music + (speaking ? voice[side % voice.length][frame] : 0);
+          wave.setInt16(44 + ((index * spacing + frame) * 2 + side) * 2, Math.max(-1, Math.min(1, sample)) * 32767, true);
+        }
+      }
+    }
+    const speech = voices.map((voice, index) => [index * spacing / rate, (index * spacing + voice[0].length) / rate]);
+    return { wave, speech };
+  }
   function createOutage(files) {
-    let context;
-    let master;
     let sounds;
     let loading;
     let active;
-    function play(sound, output, at = context.currentTime) {
-      const source = context.createBufferSource();
-      source.buffer = sound.buffer;
-      source.connect(output);
-      source.start(at);
-      active.sources.push(source);
-      return source;
-    }
-    function speak(sound) {
-      const now = context.currentTime;
-      const { gain } = active.music;
-      gain.cancelScheduledValues(now);
-      gain.setTargetAtTime(ducked, now, 0.1);
-      gain.setTargetAtTime(1, now + sound.duration, 0.3);
-      play(sound, active.output);
-      active.speechEnds = now + sound.duration;
+    function play(url, loop) {
+      const { element } = active;
+      element.loop = loop;
+      element.src = url;
+      element.playbackRate = 1;
+      element.play().catch(() => {
+      });
     }
     return {
-      // Call this from the click on the play button: browsers only allow sound after one.
-      unlock() {
-        context ??= new AudioContext({ sampleRate: 44100 });
-        if (!master) {
-          master = context.createGain();
-          master.connect(context.destination);
-        }
-        if (context.state !== "running") context.resume().catch(() => {
-        });
-      },
       load() {
         loading ??= (async () => {
+          const decoder = new OfflineAudioContext(2, 1, rate);
           const read = async ({ url }) => {
             const response = await fetch(url);
             if (!response.ok) throw new Error(`Outage sound response: ${response.status}.`);
-            const buffer = await context.decodeAudioData(await response.arrayBuffer());
-            return { buffer, duration: buffer.duration };
+            const data = await response.arrayBuffer();
+            const file = new Blob([data], { type: "audio/flac" });
+            const buffer = await decoder.decodeAudioData(data);
+            const channels = Array.from({ length: buffer.numberOfChannels }, (_, index) => buffer.getChannelData(index));
+            return { file, channels, duration: buffer.duration };
           };
           const all = (list) => Promise.all(list.map(read));
+          const chosen = [...files.updates].sort(() => Math.random() - 0.5).slice(0, updatesPerVisit);
           const [[announcement, loop], updates, stingers] = await Promise.all([
             all([files.announcement, files.loop]),
-            all(files.updates),
+            all(chosen),
             all(files.stingers)
           ]);
-          sounds = { announcement, loop, updates, stingers };
+          const { wave, speech } = mixHold(loop.channels, [announcement, ...updates].map(({ channels }) => channels));
+          sounds = {
+            announcement: { duration: announcement.duration },
+            hold: URL.createObjectURL(new Blob([wave], { type: "audio/wav" })),
+            speech,
+            stingers: stingers.map(({ file, duration }) => ({ url: URL.createObjectURL(file), duration }))
+          };
         })().catch(() => {
           loading = void 0;
         });
         return loading;
       },
       get ready() {
-        return Boolean(sounds) && context.state === "running";
+        return Boolean(sounds);
       },
       get active() {
         return Boolean(active);
       },
       get speaking() {
-        return Boolean(active) && context.currentTime < active.speechEnds;
+        if (!active) return false;
+        const { element, announced } = active;
+        if (!announced) return !element.paused;
+        return !element.paused && sounds.speech.some(([from, to]) => element.currentTime >= from && element.currentTime < to);
       },
-      setVolume(volume) {
-        if (master) master.gain.value = volume;
-      },
-      // Start, or carry on into the next slot. The announcement plays once per outage.
-      begin(remaining) {
+      // Start on the given audio element, or carry on into the next slot.
+      begin(remaining, element) {
         if (active?.announced) return;
         const { sound, music } = chooseOpening(sounds, remaining);
-        if (!active) {
-          const output = context.createGain();
-          output.connect(master);
-          active = { output, music: context.createGain(), sources: [], speechEnds: 0 };
-          active.music.connect(output);
-        }
-        if (!music) {
-          if (sound) play(sound, active.output);
-          return;
-        }
-        active.announced = true;
-        play(sounds.loop, active.music).loop = true;
-        active.music.gain.value = ducked;
-        speak(sounds.announcement);
-        active.updates = [...sounds.updates].sort(() => Math.random() - 0.5);
-        active.nextUpdate = context.currentTime + loopsBetweenUpdates * sounds.loop.duration;
+        active = { element, announced: music };
+        if (music) play(sounds.hold, true);
+        else if (sound) play(sound.url, false);
+        else element.pause();
       },
-      // Let Kirk give an update now and then, only when it fits before the slot ends.
-      tick(remaining) {
-        if (!active?.announced || context.currentTime < active.nextUpdate) return;
-        const update = active.updates[0];
-        if (!update || remaining < update.duration + 2 * fade) return;
-        active.updates.push(active.updates.shift());
-        active.nextUpdate = context.currentTime + loopsBetweenUpdates * sounds.loop.duration;
-        speak(update);
-      },
-      end(seconds = fade) {
-        if (!active) return;
-        const { output, sources } = active;
+      // The player pauses the element itself, once the radio plays again.
+      end() {
         active = void 0;
-        const now = context.currentTime;
-        output.gain.setValueAtTime(1, now);
-        output.gain.linearRampToValueAtTime(0, now + seconds);
-        for (const source of sources) source.stop(now + seconds);
       }
     };
   }
 
   // player.mjs
   var demo = [
-    { title: "Nacht", duration: 8 * 3600, tones: [220, 277, 330, 277] },
-    { title: "Overdag", duration: 8 * 3600, tones: [262, 330, 392, 330] },
-    { title: "Avond", duration: 8 * 3600, tones: [196, 247, 294, 247] }
+    { title: "Night", duration: 8 * 3600, tones: [220, 277, 330, 277] },
+    { title: "Daytime", duration: 8 * 3600, tones: [262, 330, 392, 330] },
+    { title: "Evening", duration: 8 * 3600, tones: [196, 247, 294, 247] }
   ];
   var title = document.querySelector("#track");
   var time = document.querySelector("#position");
@@ -314,8 +311,8 @@
   var outage;
   function testTone(track) {
     if (samples.has(track)) return samples.get(track);
-    const rate = 8e3;
-    const pcmLength = rate * track.tones.length * 2;
+    const rate2 = 8e3;
+    const pcmLength = rate2 * track.tones.length * 2;
     const wave = new DataView(new ArrayBuffer(44 + pcmLength));
     for (const [offset, label] of [[0, "RIFF"], [8, "WAVE"], [12, "fmt "], [36, "data"]]) {
       for (let index = 0; index < label.length; index++) wave.setUint8(offset + index, label.charCodeAt(index));
@@ -324,16 +321,16 @@
     wave.setUint32(16, 16, true);
     wave.setUint16(20, 1, true);
     wave.setUint16(22, 1, true);
-    wave.setUint32(24, rate, true);
-    wave.setUint32(28, rate * 2, true);
+    wave.setUint32(24, rate2, true);
+    wave.setUint32(28, rate2 * 2, true);
     wave.setUint16(32, 2, true);
     wave.setUint16(34, 16, true);
     wave.setUint32(40, pcmLength, true);
     for (const [second, pitch] of track.tones.entries()) {
-      for (let frame = 0; frame < rate; frame++) {
-        const progress = frame / rate;
+      for (let frame = 0; frame < rate2; frame++) {
+        const progress = frame / rate2;
         const sample = 1400 * Math.sin(2 * Math.PI * pitch * progress);
-        wave.setInt16(44 + (second * rate + frame) * 2, sample, true);
+        wave.setInt16(44 + (second * rate2 + frame) * 2, sample, true);
       }
     }
     const url = URL.createObjectURL(new Blob([wave.buffer], { type: "audio/wav" }));
@@ -345,8 +342,9 @@
     audio.pause();
     outgoing?.pause();
     outgoing = void 0;
-    outage?.end(0.1);
-    button.textContent = "Afspelen";
+    if (outage?.active) activeTrack = void 0;
+    outage?.end();
+    button.textContent = "Play";
     button.setAttribute("aria-pressed", "false");
     status.textContent = message;
   }
@@ -358,7 +356,7 @@
       if (playing && audio === element && activeTrack === track) {
         previous?.pause();
         outgoing = void 0;
-        status.textContent = "Speelt op de actuele plek";
+        status.textContent = "Playing live";
         void outage?.load();
       }
     } catch (error) {
@@ -375,7 +373,7 @@
         return;
       }
       if (error.name !== "NotAllowedError" && outage?.ready) return;
-      stop("Het audiobestand kon niet worden afgespeeld. Probeer het opnieuw.");
+      stop("The audio could not be played. Please try again.");
     }
   }
   function assignTrack(element, track) {
@@ -420,7 +418,7 @@
     const playlistUrl = new URL("./playlist.m3u", location.href);
     const response = await fetch(playlistUrl, { cache: "no-cache" });
     if (response.status === 404) {
-      mode.textContent = "Demo met testtonen \xB7 plaats playlist.m3u naast de player";
+      mode.textContent = "Demo with test tones \xB7 put playlist.m3u next to the player";
       return { tracks: demo, getPosition: createSchedule(demo) };
     }
     if (!response.ok) throw new Error("The M3U playlist could not be loaded.");
@@ -440,11 +438,11 @@
         duration: record?.duration ?? await readMediaDuration(url)
       });
     }
-    mode.textContent = `M3U-dagplaylist \xB7 ${tracks.length} tracks`;
+    mode.textContent = `M3U daily playlist \xB7 ${tracks.length} tracks`;
     return { tracks, getPosition: createSchedule(tracks) };
   }
   async function loadHostingPlaylist() {
-    mode.textContent = "Backendproef \xB7 fictieve dagplaylist";
+    mode.textContent = "Backend trial \xB7 fictional daily playlist";
     try {
       const response = await fetch("/api/v1/catalog", { cache: "no-store" });
       if (!response.ok) throw new Error(`Catalog response: ${response.status}.`);
@@ -452,7 +450,7 @@
       mode.textContent += ` \xB7 ${loaded.tracks.length} slots`;
       return loaded;
     } catch (error) {
-      throw new Error("De dagplaylist kon niet worden geladen uit de backend. Vernieuw de pagina om opnieuw te proberen.", { cause: error });
+      throw new Error("The daily playlist could not be loaded from the backend. Refresh the page to try again.", { cause: error });
     }
   }
   async function initializePlayer() {
@@ -465,46 +463,72 @@
     let lastPosition;
     let lastMoved = 0;
     let lastAttempt = 0;
-    function retry(track, offset) {
+    let reloading;
+    function takeOver(track, offset) {
+      outgoing?.pause();
+      outgoing = void 0;
+      preparedTrack = void 0;
+      lastMoved = Date.now();
+      outage.begin(track.duration - offset, audio);
+      void retry(track);
+    }
+    async function retry(track) {
       lastAttempt = Date.now();
-      audio.preload = "auto";
-      assignTrack(audio, track);
-      audio.currentTime = offset;
+      reloading = void 0;
+      try {
+        const response = await fetch(track.url, { headers: { Range: "bytes=0-1" }, cache: "no-store" });
+        void response.body?.cancel();
+        if (!response.ok || !outage.active || activeTrack !== track || preparedTrack) return;
+      } catch {
+        return;
+      }
+      standby.preload = "auto";
+      assignTrack(standby, track);
+      standby.currentTime = getPosition(/* @__PURE__ */ new Date()).offset;
+      reloading = Date.now();
+    }
+    function pausedOutside() {
+      return audio.paused && !audio.ended && audio.readyState >= 2;
     }
     function watch(track, offset) {
       const now = Date.now();
       if (now - lastSync > 3e3) lastMoved = now;
       lastSync = now;
-      outage.setVolume(audio.muted ? 0 : audio.volume);
-      const remaining = track.duration - offset;
-      if (!outage.active) {
-        if (audio.currentTime !== lastPosition) {
-          if (lastPosition !== void 0 && !audio.paused && audio.readyState >= 3) heard = true;
-          lastPosition = audio.currentTime;
-          lastMoved = now;
-        }
-        const failed = audio.error || now - lastMoved > (heard ? 1500 : 8e3);
-        if (!failed || !outage.ready || remaining < 0.5) return false;
-        outgoing?.pause();
-        outgoing = void 0;
-        audio.pause();
-        outage.begin(remaining);
-        retry(track, offset);
+      if (audio.currentTime !== lastPosition) {
+        if (lastPosition !== void 0 && !audio.paused && audio.readyState >= 3) heard = true;
+        lastPosition = audio.currentTime;
+        lastMoved = now;
       }
-      outage.tick(remaining);
-      if (!outage.speaking && !audio.error && holds(audio.buffered, offset, track.duration)) {
+      const still = now - lastMoved > (heard ? 1500 : 8e3);
+      if (still && heard && pausedOutside()) {
+        stop("Paused");
+        return false;
+      }
+      if (!outage.active) {
+        const failed = audio.error || still && audio.readyState < 3;
+        if (!failed || !outage.ready || track.duration - offset < 0.5) return false;
+        takeOver(track, offset);
+        return true;
+      }
+      const loaded2 = reloading && !standby.error && (holds(standby.buffered, offset, track.duration) || now - reloading > 4e3);
+      if (loaded2 && !outage.speaking) {
+        reloading = void 0;
         outage.end();
+        [audio, standby] = [standby, audio];
+        outgoing = standby;
+        heard = false;
         lastPosition = void 0;
         lastMoved = now;
         audio.currentTime = offset;
-        void start(audio, track, offset);
+        void start(audio, track, offset, outgoing);
         return false;
       }
-      if (now - lastAttempt > 8e3) retry(track, offset);
+      if (now - lastAttempt > 8e3 && !preparedTrack) void retry(track);
       return true;
     }
     function prepare(track) {
       if (outgoing || preparedTrack === track || track.revoked) return;
+      reloading = void 0;
       standby.preload = "auto";
       assignTrack(standby, track);
       preparedTrack = track;
@@ -532,11 +556,11 @@
         outgoing?.pause();
         outgoing = void 0;
         outage?.end();
-        status.textContent = "Ingetrokken \xB7 overgeslagen";
+        status.textContent = "Withdrawn \xB7 skipped";
         return;
       }
       if (!playing) {
-        status.textContent = "Gepauzeerd";
+        status.textContent = "Paused";
         return;
       }
       const changed = activeTrack !== track;
@@ -548,7 +572,6 @@
           activeTrack = track;
           lastPosition = void 0;
           lastMoved = Date.now();
-          outage?.end();
           const startOffset = offset > 0.05 ? offset : 0;
           if (startOffset > 0) audio.currentTime = startOffset;
           void start(audio, track, startOffset, outgoing);
@@ -558,8 +581,11 @@
         lastPosition = void 0;
         lastMoved = Date.now();
         if (outage?.active) {
-          outage.begin(track.duration - offset);
-          retry(track, offset);
+          preparedTrack = void 0;
+          outage.begin(track.duration - offset, audio);
+          void retry(track);
+        } else if (outage?.ready && !track.tones && (!navigator.onLine || preparedTrack === track && standby.error)) {
+          takeOver(track, offset);
         } else {
           assignTrack(audio, track);
         }
@@ -570,25 +596,25 @@
       }
       if (outage && !track.tones && watch(track, offset)) {
         title.textContent = "We\u2019re back soon";
-        status.textContent = "Storing \xB7 we zijn zo terug";
+        status.textContent = "Outage \xB7 back soon";
       }
       if (remaining <= 4e3) prepare(getPosition(new Date(now.getTime() + remaining)).track);
     }
     button.addEventListener("click", () => {
       if (playing) {
-        stop("Gepauzeerd");
+        stop("Paused");
         return;
       }
       playing = true;
-      outage?.unlock();
       heard = false;
       lastPosition = void 0;
       lastMoved = Date.now();
-      button.textContent = "Pauzeren";
+      button.textContent = "Pause";
       button.setAttribute("aria-pressed", "true");
-      status.textContent = "Bezig met afspelen\u2026";
+      status.textContent = "Starting\u2026";
       sync(true);
     });
+    for (const element of [audio, standby]) element.addEventListener("ended", () => sync());
     document.addEventListener("visibilitychange", () => sync());
     setInterval(sync, 200);
     sync();

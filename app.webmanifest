@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Perfect Cover Radio · ARFM",
   "short_name": "ARFM",
-  "lang": "nl",
+  "lang": "en",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

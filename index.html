@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="nl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="robots" content="noindex">
@@ -52,24 +52,24 @@
   <h1 class="visually-hidden">A!R!FM Purrrfect Cover Radio</h1>
   <div class="apcr-studio">
     <video class="apcr-studio__motion" data-src="https://www.perfectcoverradio.com/apcr-design/assets/motion/desktop.mp4" muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video>
-    <button class="apcr-kibble kibble-button" type="button" data-panel="donate" aria-label="Cat Kibble doneren">
+    <button class="apcr-kibble kibble-button" type="button" data-panel="donate" aria-label="Donate Cat Kibble">
       <img class="apcr-kibble__piece" src="https://www.perfectcoverradio.com/apcr-design/assets/kibble/kibble.png" alt="">
     </button>
   </div>
-  <button class="apcr-corner apcr-corner--settings apcr-icon-button" type="button" data-panel="settings" aria-label="Instellingen">⚙️</button>
+  <button class="apcr-corner apcr-corner--settings apcr-icon-button" type="button" data-panel="settings" aria-label="Settings">⚙️</button>
   <button class="apcr-corner apcr-corner--menu apcr-icon-button" type="button" data-panel="menu" aria-label="Menu">☰</button>
 
-  <section class="apcr-corner apcr-corner--player apcr-glass apcr-glass--compact apcr-player" aria-label="Live speler">
+  <section class="apcr-corner apcr-corner--player apcr-glass apcr-glass--compact apcr-player" aria-label="Live player">
     <div class="apcr-player__row">
-      <h2 id="track" class="apcr-player__title">Dagplaylist</h2>
-      <button class="apcr-badge info" type="button" data-panel="info" aria-label="AI-audio, over deze tracks">AI</button>
+      <h2 id="track" class="apcr-player__title">Daily playlist</h2>
+      <button class="apcr-badge info" type="button" data-panel="info" aria-label="AI audio, about these tracks">AI</button>
       <span class="apcr-eq" aria-hidden="true"><i></i><i></i><i></i></span>
     </div>
     <div class="apcr-player__row controls">
-      <button id="toggle" class="apcr-button" type="button" disabled>Afspelen</button>
+      <button id="toggle" class="apcr-button" type="button" disabled>Play</button>
       <div class="now">
         <output id="position" aria-live="off"></output>
-        <p id="status" role="status">Gepauzeerd</p>
+        <p id="status" role="status">Paused</p>
       </div>
       <label class="volume"><span aria-hidden="true">🔊</span><input id="volume" type="range" min="0" max="1" step="0.01" aria-label="Volume"></label>
     </div>
@@ -80,29 +80,29 @@
 <dialog id="menu" class="apcr-glass apcr-glass--reading panel panel--menu" aria-labelledby="menu-title">
   <h2 id="menu-title">Menu</h2>
   <ul><li><a href="https://www.perfectcoverradio.com/">Home</a></li></ul>
-  <form method="dialog"><button class="apcr-button">Sluiten</button></form>
+  <form method="dialog"><button class="apcr-button">Close</button></form>
 </dialog>
 <dialog id="settings" class="apcr-glass apcr-glass--reading panel" aria-labelledby="settings-title">
-  <h2 id="settings-title">Instellingen</h2>
-  <p id="mode">Playlist laden…</p>
-  <nav aria-label="Spelermodus">
+  <h2 id="settings-title">Settings</h2>
+  <p id="mode">Loading playlist…</p>
+  <nav aria-label="Player mode">
     <ul>
-      <li><a href="./">M3U-dagplaylist</a></li>
-      <li><a href="?backend">Catalogusproef</a></li>
+      <li><a href="./">M3U daily playlist</a></li>
+      <li><a href="?backend">Catalogue trial</a></li>
     </ul>
   </nav>
-  <form method="dialog"><button class="apcr-button">Sluiten</button></form>
+  <form method="dialog"><button class="apcr-button">Close</button></form>
 </dialog>
 <dialog id="donate" class="apcr-glass apcr-glass--reading panel" aria-labelledby="donate-title">
   <h2 id="donate-title">Cat Kibble</h2>
-  <p>Doneren kan nog niet. Luisteren is gratis.</p>
-  <form method="dialog"><button class="apcr-button">Sluiten</button></form>
+  <p>Donations are not open yet. Listening is free.</p>
+  <form method="dialog"><button class="apcr-button">Close</button></form>
 </dialog>
 <dialog id="info" class="apcr-glass apcr-glass--reading panel" aria-labelledby="info-title">
-  <h2 id="info-title">Over deze tracks</h2>
-  <p>Deze zender speelt AI-audio.</p>
-  <p>Muziek: tien APCR-promotracks “Check The Apuckr” van Hans. Jingles, bumpers en wachtmuziek: Hans, met de AI-stem Kirk. Alle rechten voorbehouden.</p>
-  <form method="dialog"><button class="apcr-button">Sluiten</button></form>
+  <h2 id="info-title">About these tracks</h2>
+  <p>This station plays AI audio.</p>
+  <p>Tracks: ten APCR promo tracks, “Check The Apuckr”, by Hans. Jingles, bumpers and hold tune: Hans, with the AI voice Kirk. All rights reserved.</p>
+  <form method="dialog"><button class="apcr-button">Close</button></form>
 </dialog>
 <script type="module">
 // Opens and closes the panels behind the buttons.
