@@ -136,6 +136,20 @@ slider.addEventListener('input', () => {
   apply();
   try { localStorage.setItem(KEY, slider.value); } catch { /* Not remembered, but still applied. */ }
 });
+
+// Start by itself for visitors who click through from the home page. A browser that
+// blocks this leaves the player paused, with the play button ready.
+const HOME = 'https://www.perfectcoverradio.com';
+const toggle = document.getElementById('toggle');
+function startWhenReady() {
+  if (toggle.disabled) return false;
+  if (toggle.getAttribute('aria-pressed') !== 'true') toggle.click();
+  return true;
+}
+if (document.referrer && new URL(document.referrer).origin === HOME && !startWhenReady()) {
+  const ready = new MutationObserver(() => { if (startWhenReady()) ready.disconnect(); });
+  ready.observe(toggle, { attributes: true, attributeFilter: ['disabled'] });
+}
 </script>
 </body>
 </html>
