@@ -357,7 +357,6 @@
         previous?.pause();
         outgoing = void 0;
         status.textContent = "Playing live";
-        void outage?.load();
       }
     } catch (error) {
       if (!playing || audio !== element || activeTrack !== track || error.name === "AbortError") return;
@@ -590,6 +589,8 @@
           assignTrack(audio, track);
         }
       }
+      const pressedOffline = joinBroadcast && !navigator.onLine && outage?.ready && !outage.active;
+      if (pressedOffline && !track.tones && !holds(audio.buffered, offset, track.duration)) takeOver(track, offset);
       if ((joinBroadcast || changed) && !outage?.active) {
         audio.currentTime = track.tones ? offset % track.tones.length : offset;
         void start(audio, track, offset, outgoing);
@@ -618,6 +619,7 @@
     document.addEventListener("visibilitychange", () => sync());
     setInterval(sync, 200);
     sync();
+    void outage?.load();
   }
   initializePlayer().catch((error) => {
     status.textContent = error.message;
