@@ -1,5 +1,5 @@
 (() => {
-  // node_modules/@apcr/core-contract/proeven/issue-2/contract.mjs
+  // ../packages/core-contract/proeven/issue-2/contract.mjs
   var contractVersion = 1;
   var entities = {
     promptDucers: {},
@@ -76,7 +76,7 @@
     return snapshot;
   }
 
-  // packages/player-runtime/m3u-parser.mjs
+  // ../packages/player-runtime/m3u-parser.mjs
   function parseM3u(bytes) {
     let text;
     try {
@@ -107,7 +107,7 @@
     return entries;
   }
 
-  // packages/player-runtime/schedule.mjs
+  // ../packages/player-runtime/schedule.mjs
   var millisecondsInDay = 24 * 60 * 60 * 1e3;
   var broadcastClock = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/Amsterdam",
