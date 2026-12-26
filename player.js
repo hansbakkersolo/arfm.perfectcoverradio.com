@@ -290,9 +290,9 @@
 
   // player.mjs
   var demo = [
-    { title: "Nacht", duration: 8 * 3600, tones: [220, 277, 330, 277] },
-    { title: "Overdag", duration: 8 * 3600, tones: [262, 330, 392, 330] },
-    { title: "Avond", duration: 8 * 3600, tones: [196, 247, 294, 247] }
+    { title: "Night", duration: 8 * 3600, tones: [220, 277, 330, 277] },
+    { title: "Daytime", duration: 8 * 3600, tones: [262, 330, 392, 330] },
+    { title: "Evening", duration: 8 * 3600, tones: [196, 247, 294, 247] }
   ];
   var title = document.querySelector("#track");
   var time = document.querySelector("#position");
@@ -344,7 +344,7 @@
     outgoing = void 0;
     if (outage?.active) activeTrack = void 0;
     outage?.end();
-    button.textContent = "Afspelen";
+    button.textContent = "Play";
     button.setAttribute("aria-pressed", "false");
     status.textContent = message;
   }
@@ -356,7 +356,7 @@
       if (playing && audio === element && activeTrack === track) {
         previous?.pause();
         outgoing = void 0;
-        status.textContent = "Speelt op de actuele plek";
+        status.textContent = "Playing live";
         void outage?.load();
       }
     } catch (error) {
@@ -373,7 +373,7 @@
         return;
       }
       if (error.name !== "NotAllowedError" && outage?.ready) return;
-      stop("Het audiobestand kon niet worden afgespeeld. Probeer het opnieuw.");
+      stop("The audio could not be played. Please try again.");
     }
   }
   function assignTrack(element, track) {
@@ -418,7 +418,7 @@
     const playlistUrl = new URL("./playlist.m3u", location.href);
     const response = await fetch(playlistUrl, { cache: "no-cache" });
     if (response.status === 404) {
-      mode.textContent = "Demo met testtonen \xB7 plaats playlist.m3u naast de player";
+      mode.textContent = "Demo with test tones \xB7 put playlist.m3u next to the player";
       return { tracks: demo, getPosition: createSchedule(demo) };
     }
     if (!response.ok) throw new Error("The M3U playlist could not be loaded.");
@@ -438,11 +438,11 @@
         duration: record?.duration ?? await readMediaDuration(url)
       });
     }
-    mode.textContent = `M3U-dagplaylist \xB7 ${tracks.length} tracks`;
+    mode.textContent = `M3U daily playlist \xB7 ${tracks.length} tracks`;
     return { tracks, getPosition: createSchedule(tracks) };
   }
   async function loadHostingPlaylist() {
-    mode.textContent = "Backendproef \xB7 fictieve dagplaylist";
+    mode.textContent = "Backend trial \xB7 fictional daily playlist";
     try {
       const response = await fetch("/api/v1/catalog", { cache: "no-store" });
       if (!response.ok) throw new Error(`Catalog response: ${response.status}.`);
@@ -450,7 +450,7 @@
       mode.textContent += ` \xB7 ${loaded.tracks.length} slots`;
       return loaded;
     } catch (error) {
-      throw new Error("De dagplaylist kon niet worden geladen uit de backend. Vernieuw de pagina om opnieuw te proberen.", { cause: error });
+      throw new Error("The daily playlist could not be loaded from the backend. Refresh the page to try again.", { cause: error });
     }
   }
   async function initializePlayer() {
@@ -501,7 +501,7 @@
       }
       const still = now - lastMoved > (heard ? 1500 : 8e3);
       if (still && heard && pausedOutside()) {
-        stop("Gepauzeerd");
+        stop("Paused");
         return false;
       }
       if (!outage.active) {
@@ -556,11 +556,11 @@
         outgoing?.pause();
         outgoing = void 0;
         outage?.end();
-        status.textContent = "Ingetrokken \xB7 overgeslagen";
+        status.textContent = "Withdrawn \xB7 skipped";
         return;
       }
       if (!playing) {
-        status.textContent = "Gepauzeerd";
+        status.textContent = "Paused";
         return;
       }
       const changed = activeTrack !== track;
@@ -596,22 +596,22 @@
       }
       if (outage && !track.tones && watch(track, offset)) {
         title.textContent = "We\u2019re back soon";
-        status.textContent = "Storing \xB7 we zijn zo terug";
+        status.textContent = "Outage \xB7 back soon";
       }
       if (remaining <= 4e3) prepare(getPosition(new Date(now.getTime() + remaining)).track);
     }
     button.addEventListener("click", () => {
       if (playing) {
-        stop("Gepauzeerd");
+        stop("Paused");
         return;
       }
       playing = true;
       heard = false;
       lastPosition = void 0;
       lastMoved = Date.now();
-      button.textContent = "Pauzeren";
+      button.textContent = "Pause";
       button.setAttribute("aria-pressed", "true");
-      status.textContent = "Bezig met afspelen\u2026";
+      status.textContent = "Starting\u2026";
       sync(true);
     });
     for (const element of [audio, standby]) element.addEventListener("ended", () => sync());
