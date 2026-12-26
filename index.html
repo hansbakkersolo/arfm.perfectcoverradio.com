@@ -23,6 +23,7 @@
 .now { flex: 1; min-width: 0; font-size: .8125rem; line-height: 1.4; }
 #position { display: block; font-variant-numeric: tabular-nums; }
 .volume { display: flex; flex: none; align-items: center; gap: 8px; width: 150px; }
+.volume[hidden] { display: none; }
 .volume input { flex: 1; min-width: 0; height: 44px; margin: 0; accent-color: var(--apcr-yellow); cursor: pointer; }
 #status { margin: 0; color: var(--apcr-muted); }
 /* No chat or listener count below the player here, so on phones it sits at the bottom edge. */
@@ -138,6 +139,10 @@ function apply() {
   for (const audio of document.querySelectorAll('audio')) audio.volume = Number(slider.value);
 }
 apply();
+// iOS leaves the volume to the buttons on the device: it drops what a page sets, sometimes only after this task.
+const probe = document.createElement('audio');
+probe.volume = 0.5;
+setTimeout(() => { slider.closest('.volume').hidden = probe.volume !== 0.5; });
 slider.addEventListener('input', () => {
   apply();
   try { localStorage.setItem(KEY, slider.value); } catch { /* Not remembered, but still applied. */ }
