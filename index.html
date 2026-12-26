@@ -50,6 +50,7 @@
 <main class="apcr-stage">
   <h1 class="visually-hidden">A!R!FM Purrrfect Cover Radio</h1>
   <div class="apcr-studio">
+    <video class="apcr-studio__motion" data-src="https://www.perfectcoverradio.com/apcr-design/assets/motion/desktop.mp4" muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video>
     <button class="apcr-kibble kibble-button" type="button" data-panel="donate" aria-label="Cat Kibble doneren">
       <img class="apcr-kibble__piece" src="https://www.perfectcoverradio.com/apcr-design/assets/kibble/kibble.png" alt="">
     </button>
@@ -119,6 +120,11 @@ for (const panel of document.querySelectorAll('dialog')) {
 }
 </script>
 <script type="module" src="player.js"></script>
+<script type="module">
+// The moving studio, on its own so that the player keeps working when it cannot load.
+import { animateStudio } from 'https://www.perfectcoverradio.com/apcr-design/studio.js';
+animateStudio(document.querySelector('.apcr-studio__motion'));
+</script>
 <script type="module">
 // Runs after player.js, which plays through two audio elements in turn: set both.
 const KEY = 'arfm-volume';
