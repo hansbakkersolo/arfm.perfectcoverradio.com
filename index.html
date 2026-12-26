@@ -157,7 +157,20 @@ function startWhenReady() {
   if (toggle.getAttribute('aria-pressed') !== 'true') toggle.click();
   return true;
 }
-if (document.referrer && new URL(document.referrer).origin === HOME && !startWhenReady()) {
+// Also carry on after a refresh or a switch to another playlist, when the radio was playing.
+const PLAYING = 'arfm-playing';
+let wasPlaying = false;
+try {
+  wasPlaying = sessionStorage.getItem(PLAYING) !== null;
+  sessionStorage.removeItem(PLAYING);
+} catch { /* Storage is blocked: wait for the play button. */ }
+addEventListener('pagehide', () => {
+  try {
+    if (toggle.getAttribute('aria-pressed') === 'true') sessionStorage.setItem(PLAYING, '1');
+  } catch { /* Not remembered: the next page waits for the play button. */ }
+});
+const fromHome = document.referrer && new URL(document.referrer).origin === HOME;
+if ((wasPlaying || fromHome) && !startWhenReady()) {
   const ready = new MutationObserver(() => { if (startWhenReady()) ready.disconnect(); });
   ready.observe(toggle, { attributes: true, attributeFilter: ['disabled'] });
 }
