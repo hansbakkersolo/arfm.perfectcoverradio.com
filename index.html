@@ -22,11 +22,20 @@
 #toggle { flex: none; min-width: 124px; border-color: var(--apcr-yellow); background: transparent; color: var(--apcr-yellow); }
 .now { flex: 1; min-width: 0; font-size: .8125rem; line-height: 1.4; }
 #position { display: block; font-variant-numeric: tabular-nums; }
+.volume { display: flex; flex: none; align-items: center; gap: 8px; width: 150px; }
+.volume input { flex: 1; min-width: 0; height: 44px; margin: 0; accent-color: var(--apcr-yellow); cursor: pointer; }
 #status { margin: 0; color: var(--apcr-muted); }
 /* No chat or listener count below the player here, so on phones it sits at the bottom edge. */
 @media (max-width: 760px) {
-  .apcr-stage { --apcr-lift: 52px; }
+  .apcr-stage { --apcr-lift: 96px; }
   .apcr-corner--player { bottom: 12px; }
+}
+/* Tall phones: the picture is tall enough to show both the whole logo and the kibble. */
+@media (max-aspect-ratio: 47 / 100) and (max-width: 760px) { .apcr-stage { --apcr-lift: 48px; } }
+@media (max-width: 760px) {
+  #toggle { min-width: 110px; }
+  .controls { flex-wrap: wrap; row-gap: 0; }
+  .volume { flex: 1 0 100%; }
 }
 @media (max-width: 480px) { .apcr .apcr-player__title { font-size: .9375rem; line-height: 1.3; white-space: normal; } }
 .panel { width: min(420px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
@@ -54,12 +63,13 @@
       <button class="apcr-badge info" type="button" data-panel="info" aria-label="AI-audio, over deze tracks">AI</button>
       <span class="apcr-eq" aria-hidden="true"><i></i><i></i><i></i></span>
     </div>
-    <div class="apcr-player__row">
+    <div class="apcr-player__row controls">
       <button id="toggle" class="apcr-button" type="button" disabled>Afspelen</button>
       <div class="now">
         <output id="position" aria-live="off"></output>
         <p id="status" role="status">Gepauzeerd</p>
       </div>
+      <label class="volume"><span aria-hidden="true">🔊</span><input id="volume" type="range" min="0" max="1" step="0.01" aria-label="Volume"></label>
     </div>
     <audio id="audio" preload="none"></audio>
   </section>
@@ -109,5 +119,23 @@ for (const panel of document.querySelectorAll('dialog')) {
 }
 </script>
 <script type="module" src="player.js"></script>
+<script type="module">
+// Runs after player.js, which plays through two audio elements in turn: set both.
+const KEY = 'arfm-volume';
+const DEFAULT = 0.3;
+const slider = document.getElementById('volume');
+let saved = null;
+try { saved = localStorage.getItem(KEY); } catch { /* Storage is blocked: use the default. */ }
+const start = saved === null ? DEFAULT : Number(saved);
+slider.value = start >= 0 && start <= 1 ? start : DEFAULT;
+function apply() {
+  for (const audio of document.querySelectorAll('audio')) audio.volume = Number(slider.value);
+}
+apply();
+slider.addEventListener('input', () => {
+  apply();
+  try { localStorage.setItem(KEY, slider.value); } catch { /* Not remembered, but still applied. */ }
+});
+</script>
 </body>
 </html>
